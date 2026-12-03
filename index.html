@@ -24,6 +24,11 @@
   .big:disabled{opacity:.45}
   .btn{padding:11px 8px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:14px;font-weight:600}
   .btn.danger{color:var(--bad)}
+  .fat{display:grid;grid-template-columns:repeat(5,1fr);gap:6px}
+  .fat button{padding:8px 2px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:20px;font-weight:800;line-height:1.1}
+  .fat button span{display:block;font-size:10px;font-weight:600;color:var(--sub);margin-top:2px}
+  .fat button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+  .fat button.on span{color:#fff}
   .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
   .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
   label{font-size:12px;color:var(--sub);display:block;margin-bottom:2px}
@@ -66,8 +71,19 @@
   <div class="grid">
     <div><label for="dir">方向</label>
       <select id="dir"><option>往路（登り）</option><option>復路（下り）</option></select></div>
-    <div><label for="memo">メモ</label><input id="memo" placeholder="頂部、継ぎ目など"></div>
+    <div><label for="who">記録者</label><input id="who" placeholder="A / B / C"></div>
   </div>
+  <div style="margin-top:8px">
+    <label>疲労度（記録時点の体感）</label>
+    <div class="fat" id="fat">
+      <button data-f="1">1<span>楽</span></button>
+      <button data-f="2">2<span>やや</span></button>
+      <button data-f="3">3<span>きつい</span></button>
+      <button data-f="4">4<span>かなり</span></button>
+      <button data-f="5">5<span>限界</span></button>
+    </div>
+  </div>
+  <div style="margin-top:8px"><label for="memo">メモ</label><input id="memo" placeholder="頂部、継ぎ目など"></div>
   <button class="big" id="rec" style="margin-top:10px" disabled>この地点を記録（2秒静止）</button>
   <div class="sub" id="recmsg" style="margin-top:6px;text-align:center"></div>
   <p class="note">使い方: 橋の袂で「起点にする」を押してから歩きます。各測点で、スマホを画面上向きで歩道面に平らに置き、<b>上端を進行方向（登り側）</b>に向けて静止し、記録を押します。2秒間の平均を保存します。距離は起点からの直線距離で、GPS精度（±数m〜十数m）の誤差を含みます。</p>
@@ -110,7 +126,8 @@
 <script>
 (function(){
   var KEY='slopeLogger.v1';
-  var state={cal:0, rows:[], origin:null};
+  var state={cal:0, rows:[], origin:null, who:''};
+  var fatigue='';
   function hav(a,b){ // 2点間の距離 (m)
     var R=6371000, dLat=(b.lat-a.lat)*Math.PI/180, dLon=(b.lon-a.lon)*Math.PI/180;
     var x=Math.sin(dLat/2)*Math.sin(dLat/2)+Math.cos(a.lat*Math.PI/180)*Math.cos(b.lat*Math.PI/180)*Math.sin(dLon/2)*Math.sin(dLon/2);
@@ -195,24 +212,35 @@
       var m=a.reduce(function(x,y){return x+y;},0)/a.length;
       var sd=Math.sqrt(a.reduce(function(x,y){return x+(y-m)*(y-m);},0)/a.length);
       var d=m-state.cal, dist=(state.origin&&pos)?Math.round(hav(state.origin,pos)):'';
-      var row={t:Date.now(),dist:dist,dir:$('dir').value,
+      var row={t:Date.now(),dist:dist,dir:$('dir').value,who:$('who').value,fat:fatigue,
         slope:+(Math.tan(d*RAD)*100).toFixed(2),deg:+d.toFixed(3),sd:+sd.toFixed(3),n:a.length,
         lat:pos?+pos.lat.toFixed(7):'',lon:pos?+pos.lon.toFixed(7):'',acc:pos?Math.round(pos.acc):'',
         alt:(pos&&pos.alt!=null)?Math.round(pos.alt):'',memo:$('memo').value};
       state.rows.push(row); save();
-      $('memo').value='';
+      $('memo').value=''; setFat('');
       try{if(navigator.vibrate)navigator.vibrate(30);}catch(e){}
-      toast(row.slope.toFixed(1)+'% を記録'+(sd>0.15?'（ぶれ大: 再測定推奨）':'')+(dist===''?'（起点未設定または位置未取得）':''));
+      toast(row.slope.toFixed(1)+'% を記録'+(row.fat===''?'（疲労度なし）':'')+(sd>0.15?'（ぶれ大: 再測定推奨）':'')+(dist===''?'（起点未設定または位置未取得）':''));
       render();
     },2000);
   };
 
+  // 疲労度（1〜5。同じ数字をもう一度押すと解除）
+  function setFat(v){
+    fatigue=v;
+    document.querySelectorAll('#fat button').forEach(function(b){b.classList.toggle('on',b.dataset.f===String(v));});
+  }
+  document.querySelectorAll('#fat button').forEach(function(b){
+    b.onclick=function(){ setFat(fatigue===b.dataset.f?'':b.dataset.f); };
+  });
+  $('who').addEventListener('input',function(){state.who=this.value;save();});
+
   function render(){
-    var h='<tr><th>時刻</th><th>距離</th><th>勾配%</th><th>±°</th><th>GPS</th><th>メモ</th></tr>';
-    if(!state.rows.length) h+='<tr><td colspan="6" style="text-align:center;color:var(--sub)">まだ記録がありません</td></tr>';
+    $('who').value=state.who||'';
+    var h='<tr><th>時刻</th><th>距離</th><th>勾配%</th><th>疲労</th><th>±°</th><th>GPS</th><th>メモ</th></tr>';
+    if(!state.rows.length) h+='<tr><td colspan="7" style="text-align:center;color:var(--sub)">まだ記録がありません</td></tr>';
     state.rows.slice().reverse().forEach(function(r){
       var tm=fmtT(r.t).slice(11);
-      h+='<tr><td>'+tm+'</td><td>'+r.dist+'</td><td><b>'+r.slope.toFixed(1)+'</b></td><td>'+r.sd.toFixed(2)+'</td><td>'+(r.acc===''?'–':'±'+r.acc+'m')+'</td><td>'+esc(r.memo)+'</td></tr>';
+      h+='<tr><td>'+tm+'</td><td>'+r.dist+'</td><td><b>'+r.slope.toFixed(1)+'</b></td><td>'+(r.fat===''||r.fat==null?'–':r.fat)+'</td><td>'+r.sd.toFixed(2)+'</td><td>'+(r.acc===''?'–':'±'+r.acc+'m')+'</td><td>'+esc(r.memo)+'</td></tr>';
     });
     $('tbl').innerHTML=h; $('undo').disabled=!state.rows.length;
     showLive();
@@ -252,8 +280,8 @@
 
   // 出力
   function csv(){
-    var rows=[['日時','距離_m','方向','勾配_%','角度_deg','角度ばらつき_deg','サンプル数','緯度','経度','GPS精度_m','GPS高度_m','校正値_deg','メモ']];
-    state.rows.forEach(function(r){rows.push([fmtT(r.t),r.dist,r.dir,r.slope,r.deg,r.sd,r.n,r.lat,r.lon,r.acc,r.alt,state.cal.toFixed(3),r.memo]);});
+    var rows=[['日時','距離_m','方向','記録者','疲労度','勾配_%','角度_deg','角度ばらつき_deg','サンプル数','緯度','経度','GPS精度_m','GPS高度_m','校正値_deg','メモ']];
+    state.rows.forEach(function(r){rows.push([fmtT(r.t),r.dist,r.dir,r.who,r.fat,r.slope,r.deg,r.sd,r.n,r.lat,r.lon,r.acc,r.alt,state.cal.toFixed(3),r.memo]);});
     return rows.map(function(r){return r.map(csvCell).join(',');}).join('\n');
   }
   $('copy').onclick=function(){

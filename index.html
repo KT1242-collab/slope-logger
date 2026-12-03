@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>勾配・位置ロガー</title>
+<style>
+  :root{--bg:#f4f5f7;--card:#fff;--ink:#1c2330;--sub:#657085;--line:#dfe3ea;--acc:#1f6feb;--ok:#15803d;--warn:#b45309;--bad:#d92d20}
+  @media (prefers-color-scheme: dark){:root{--bg:#10141b;--card:#1a2029;--ink:#eef1f6;--sub:#9aa5b8;--line:#2b3340}}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif}
+  body{padding:10px 10px 40px;max-width:560px;margin:0 auto}
+  h1{font-size:16px;margin:4px 2px 8px}
+  h2{font-size:14px;margin:0 0 6px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px;margin-bottom:10px}
+  .live{text-align:center}
+  .slope{font-size:56px;font-weight:800;font-variant-numeric:tabular-nums;line-height:1.1}
+  .sub{color:var(--sub);font-size:13px}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px;justify-content:center}
+  .chip{font-size:12px;padding:3px 8px;border-radius:12px;border:1px solid var(--line);color:var(--sub)}
+  .chip.ok{color:var(--ok);border-color:var(--ok)} .chip.warn{color:var(--warn);border-color:var(--warn)} .chip.bad{color:var(--bad);border-color:var(--bad)}
+  button{font-family:inherit;touch-action:manipulation}
+  .big{width:100%;padding:16px;border:none;border-radius:12px;background:var(--acc);color:#fff;font-size:18px;font-weight:700}
+  .big:disabled{opacity:.45}
+  .btn{padding:11px 8px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:14px;font-weight:600}
+  .btn.danger{color:var(--bad)}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+  .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+  label{font-size:12px;color:var(--sub);display:block;margin-bottom:2px}
+  input,select{width:100%;padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);font-size:16px}
+  table{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
+  th,td{border-bottom:1px solid var(--line);padding:4px 3px;text-align:right;white-space:nowrap}
+  th:first-child,td:first-child{text-align:left}
+  th{color:var(--sub);font-weight:600}
+  .scroll{overflow:auto;max-height:260px}
+  textarea{width:100%;height:110px;font-size:11px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);padding:6px;margin-top:8px}
+  .note{font-size:12px;color:var(--sub);margin:6px 2px;line-height:1.5}
+  #modal{position:fixed;inset:0;background:rgba(0,0,0,.5);display:none;align-items:center;justify-content:center;padding:20px}
+  #modal.on{display:flex}
+  #modal .box{background:var(--card);border-radius:14px;padding:18px;max-width:360px;width:100%}
+  #modal p{margin:0 0 14px;font-size:15px;line-height:1.5}
+  #toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#111c;color:#fff;padding:8px 14px;border-radius:20px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:90%;text-align:center}
+  #toast.on{opacity:1}
+</style>
+</head>
+<body>
+<h1>勾配・位置ロガー</h1>
+
+<div class="card live">
+  <div class="sub">現在の勾配（上端側が高いと＋）</div>
+  <div class="slope" id="slope">--.-%</div>
+  <div class="sub"><span id="deg">--.-°</span>（校正値 <span id="calv">0.00°</span>）</div>
+  <div class="chips">
+    <span class="chip" id="cSensor">傾き: 未開始</span>
+    <span class="chip" id="cGps">GPS: 未開始</span>
+  </div>
+  <div style="margin-top:10px"><button class="btn" id="start" style="width:100%">センサーとGPSを開始</button></div>
+</div>
+
+<div class="card">
+  <div class="grid" style="align-items:end">
+    <div><label>起点からの距離（GPS・直線）</label><div style="font-size:26px;font-weight:800;font-variant-numeric:tabular-nums"><span id="odist">--</span> <span class="sub">m</span></div></div>
+    <button class="btn" id="setOrigin">ここを起点(0m)にする</button>
+  </div>
+  <div class="sub" id="omsg" style="margin:4px 0 8px">起点: 未設定</div>
+  <div class="grid">
+    <div><label for="dir">方向</label>
+      <select id="dir"><option>往路（登り）</option><option>復路（下り）</option></select></div>
+    <div><label for="memo">メモ</label><input id="memo" placeholder="頂部、継ぎ目など"></div>
+  </div>
+  <button class="big" id="rec" style="margin-top:10px" disabled>この地点を記録（2秒静止）</button>
+  <div class="sub" id="recmsg" style="margin-top:6px;text-align:center"></div>
+  <p class="note">使い方: 橋の袂で「起点にする」を押してから歩きます。各測点で、スマホを画面上向きで歩道面に平らに置き、<b>上端を進行方向（登り側）</b>に向けて静止し、記録を押します。2秒間の平均を保存します。距離は起点からの直線距離で、GPS精度（±数m〜十数m）の誤差を含みます。</p>
+</div>
+
+<div class="card">
+  <h2>記録</h2>
+  <div class="scroll"><table id="tbl"></table></div>
+  <div class="grid" style="margin-top:8px">
+    <button class="btn" id="undo">↩ 1件取り消し</button>
+    <button class="btn danger" id="reset">全消去</button>
+  </div>
+</div>
+
+<div class="card">
+  <h2>傾きの校正（初回に1回）</h2>
+  <p class="note">どこでもよい平らな面にスマホを置いて「1回目」、<b>そのまま真上から見て180°回して</b>「2回目」を押します。2回の平均を機器の傾きのずれとして補正します。</p>
+  <div class="grid3">
+    <button class="btn" id="cal1">1回目</button>
+    <button class="btn" id="cal2" disabled>2回目</button>
+    <button class="btn" id="cal0">補正を解除</button>
+  </div>
+  <div class="sub" id="calmsg" style="margin-top:6px"></div>
+</div>
+
+<div class="card">
+  <h2>データ出力</h2>
+  <div class="grid">
+    <button class="btn" id="copy">CSVをコピー</button>
+    <button class="btn" id="dl">CSVを保存</button>
+  </div>
+  <textarea id="out" readonly placeholder="CSVがここに表示されます。"></textarea>
+  <p class="note">記録はこの端末のブラウザに自動保存されます。調査後は必ずCSVを保存してください。位置情報はこの端末の外には送信されません。</p>
+</div>
+
+<div id="modal"><div class="box"><p id="mtext"></p>
+  <div class="grid"><button class="btn" id="mno">キャンセル</button><button class="btn danger" id="myes">実行</button></div></div></div>
+<div id="toast"></div>
+
+<script>
+(function(){
+  var KEY='slopeLogger.v1';
+  var state={cal:0, rows:[], origin:null};
+  function hav(a,b){ // 2点間の距離 (m)
+    var R=6371000, dLat=(b.lat-a.lat)*Math.PI/180, dLon=(b.lon-a.lon)*Math.PI/180;
+    var x=Math.sin(dLat/2)*Math.sin(dLat/2)+Math.cos(a.lat*Math.PI/180)*Math.cos(b.lat*Math.PI/180)*Math.sin(dLon/2)*Math.sin(dLon/2);
+    return 2*R*Math.asin(Math.sqrt(x));
+  }
+  function showDist(){
+    if(state.origin && pos){ $('odist').textContent=hav(state.origin,pos).toFixed(0); }
+    else $('odist').textContent='--';
+    $('omsg').textContent = state.origin ? ('起点: 設定済み（設定時のGPS精度 ±'+Math.round(state.origin.acc)+'m）') : '起点: 未設定';
+  }
+  function $(i){return document.getElementById(i);}
+  function p2(n){return (n<10?'0':'')+n;}
+  function load(){try{var s=localStorage.getItem(KEY);if(s){var o=JSON.parse(s);if(o&&Array.isArray(o.rows))state=o;}}catch(e){}}
+  function save(){try{localStorage.setItem(KEY,JSON.stringify(state));}catch(e){}}
+  function toast(m){var t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toast._t);toast._t=setTimeout(function(){t.classList.remove('on');},1800);}
+  function fmtT(ms){var d=new Date(ms);return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())+' '+p2(d.getHours())+':'+p2(d.getMinutes())+':'+p2(d.getSeconds());}
+  function csvCell(s){s=String(s==null?'':s);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;}
+
+  var RAD=Math.PI/180;
+  var elev=null;          // 現在の上端の仰角(deg)、校正前
+  var collecting=null;    // 記録中のサンプル配列
+  var pos=null;           // 最新のGPS
+  var sensorOn=false, wl=null;
+
+  // 上端の仰角: z成分 = sin(beta)
+  function onOri(e){
+    if(e.beta==null) return;
+    var s=Math.sin(e.beta*RAD); s=Math.max(-1,Math.min(1,s));
+    elev=Math.asin(s)/RAD;
+    if(collecting) collecting.push(elev);
+    if(!sensorOn){sensorOn=true;setChip('cSensor','傾き: 取得中','ok');$('rec').disabled=false;}
+    showLive();
+  }
+  function showLive(){
+    if(elev==null) return;
+    var d=elev-state.cal;
+    $('deg').textContent=d.toFixed(2)+'°';
+    $('slope').textContent=(Math.tan(d*RAD)*100).toFixed(1)+'%';
+    $('calv').textContent=state.cal.toFixed(2)+'°';
+  }
+  function setChip(id,text,cls){var c=$(id);c.textContent=text;c.className='chip '+(cls||'');}
+
+  async function start(){
+    // iOS はユーザー操作の中で許可を求める
+    try{
+      if(typeof DeviceOrientationEvent!=='undefined' && typeof DeviceOrientationEvent.requestPermission==='function'){
+        var r=await DeviceOrientationEvent.requestPermission();
+        if(r!=='granted'){setChip('cSensor','傾き: 許可されず','bad');}
+      }
+    }catch(e){setChip('cSensor','傾き: 許可エラー','bad');}
+    window.addEventListener('deviceorientation',onOri,true);
+    setTimeout(function(){ if(!sensorOn) setChip('cSensor','傾き: 取得不可（HTTPSか確認）','bad'); },2500);
+    if(navigator.geolocation){
+      setChip('cGps','GPS: 測位中','warn');
+      navigator.geolocation.watchPosition(function(p){
+        pos={lat:p.coords.latitude,lon:p.coords.longitude,acc:p.coords.accuracy,alt:p.coords.altitude,t:p.timestamp};
+        setChip('cGps','GPS: ±'+Math.round(pos.acc)+'m', pos.acc<=10?'ok':(pos.acc<=30?'warn':'bad'));
+        showDist();
+      },function(err){
+        setChip('cGps','GPS: '+(err.code===1?'許可されず':'取得不可'),'bad');
+      },{enableHighAccuracy:true,maximumAge:2000,timeout:20000});
+    }else setChip('cGps','GPS: 非対応','bad');
+    try{ if(navigator.wakeLock){ wl=await navigator.wakeLock.request('screen'); } }catch(e){}
+    $('start').textContent='開始済み';$('start').disabled=true;
+  }
+  $('start').onclick=start;
+  document.addEventListener('visibilitychange',async function(){
+    if(document.visibilityState==='visible' && sensorOn){ try{ if(navigator.wakeLock) wl=await navigator.wakeLock.request('screen'); }catch(e){} }
+  });
+
+  // 記録（2秒平均）
+  $('rec').onclick=function(){
+    if(!sensorOn){toast('先に開始してください');return;}
+    if(collecting) return;
+    collecting=[]; $('rec').disabled=true; var left=2;
+    $('recmsg').textContent='静止してください… '+left;
+    var iv=setInterval(function(){left--; if(left>0) $('recmsg').textContent='静止してください… '+left;},1000);
+    setTimeout(function(){
+      clearInterval(iv);
+      var a=collecting; collecting=null; $('rec').disabled=false; $('recmsg').textContent='';
+      if(a.length<5){toast('傾きを取得できませんでした');return;}
+      var m=a.reduce(function(x,y){return x+y;},0)/a.length;
+      var sd=Math.sqrt(a.reduce(function(x,y){return x+(y-m)*(y-m);},0)/a.length);
+      var d=m-state.cal, dist=(state.origin&&pos)?Math.round(hav(state.origin,pos)):'';
+      var row={t:Date.now(),dist:dist,dir:$('dir').value,
+        slope:+(Math.tan(d*RAD)*100).toFixed(2),deg:+d.toFixed(3),sd:+sd.toFixed(3),n:a.length,
+        lat:pos?+pos.lat.toFixed(7):'',lon:pos?+pos.lon.toFixed(7):'',acc:pos?Math.round(pos.acc):'',
+        alt:(pos&&pos.alt!=null)?Math.round(pos.alt):'',memo:$('memo').value};
+      state.rows.push(row); save();
+      $('memo').value='';
+      try{if(navigator.vibrate)navigator.vibrate(30);}catch(e){}
+      toast(row.slope.toFixed(1)+'% を記録'+(sd>0.15?'（ぶれ大: 再測定推奨）':'')+(dist===''?'（起点未設定または位置未取得）':''));
+      render();
+    },2000);
+  };
+
+  function render(){
+    var h='<tr><th>時刻</th><th>距離</th><th>勾配%</th><th>±°</th><th>GPS</th><th>メモ</th></tr>';
+    if(!state.rows.length) h+='<tr><td colspan="6" style="text-align:center;color:var(--sub)">まだ記録がありません</td></tr>';
+    state.rows.slice().reverse().forEach(function(r){
+      var tm=fmtT(r.t).slice(11);
+      h+='<tr><td>'+tm+'</td><td>'+r.dist+'</td><td><b>'+r.slope.toFixed(1)+'</b></td><td>'+r.sd.toFixed(2)+'</td><td>'+(r.acc===''?'–':'±'+r.acc+'m')+'</td><td>'+esc(r.memo)+'</td></tr>';
+    });
+    $('tbl').innerHTML=h; $('undo').disabled=!state.rows.length;
+    showLive();
+  }
+  function esc(s){return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c];});}
+
+  $('setOrigin').onclick=function(){
+    if(!pos){toast('GPSを取得してから押してください');return;}
+    state.origin={lat:pos.lat,lon:pos.lon,acc:pos.acc}; save(); showDist();
+    toast('起点を設定しました'+(pos.acc>20?'（精度が低めです。可能なら精度が上がってから再設定）':''));
+  };
+
+  // 確認ダイアログ
+  var pending=null;
+  function ask(t,f){$('mtext').textContent=t;pending=f;$('modal').classList.add('on');}
+  $('mno').onclick=function(){pending=null;$('modal').classList.remove('on');};
+  $('myes').onclick=function(){var f=pending;pending=null;$('modal').classList.remove('on');if(f)f();};
+  $('undo').onclick=function(){if(!state.rows.length)return;state.rows.pop();save();render();toast('1件取り消しました');};
+  $('reset').onclick=function(){if(!state.rows.length)return;ask('記録 '+state.rows.length+' 件をすべて消去します。元に戻せません。CSVは保存済みですか？',function(){state.rows=[];save();render();$('out').value='';});};
+
+  // 校正（180°反転法）
+  var c1=null;
+  function avg2(cb){
+    if(!sensorOn){toast('先に開始してください');return;}
+    collecting=[]; $('calmsg').textContent='静止してください…';
+    setTimeout(function(){var a=collecting;collecting=null;
+      if(a.length<5){$('calmsg').textContent='取得できませんでした';return;}
+      cb(a.reduce(function(x,y){return x+y;},0)/a.length);},2000);
+  }
+  $('cal1').onclick=function(){avg2(function(m){c1=m;$('cal2').disabled=false;$('calmsg').textContent='1回目 '+m.toFixed(2)+'°。180°回して「2回目」を押してください。';});};
+  $('cal2').onclick=function(){avg2(function(m){
+    if(c1==null)return;
+    if(Math.abs(m-c1)>3){$('calmsg').textContent='2回の差が大きいです（'+(m-c1).toFixed(2)+'°）。平らな面で最初からやり直してください。';return;}
+    state.cal=(c1+m)/2; save(); c1=null; $('cal2').disabled=true;
+    $('calmsg').textContent='補正値 '+state.cal.toFixed(2)+'° を設定しました。'; showLive();});};
+  $('cal0').onclick=function(){state.cal=0;save();$('calmsg').textContent='補正を解除しました。';showLive();};
+
+  // 出力
+  function csv(){
+    var rows=[['日時','距離_m','方向','勾配_%','角度_deg','角度ばらつき_deg','サンプル数','緯度','経度','GPS精度_m','GPS高度_m','校正値_deg','メモ']];
+    state.rows.forEach(function(r){rows.push([fmtT(r.t),r.dist,r.dir,r.slope,r.deg,r.sd,r.n,r.lat,r.lon,r.acc,r.alt,state.cal.toFixed(3),r.memo]);});
+    return rows.map(function(r){return r.map(csvCell).join(',');}).join('\n');
+  }
+  $('copy').onclick=function(){
+    if(!state.rows.length){toast('記録がありません');return;}
+    var t=csv(), ta=$('out'); ta.value=t;
+    function fb(){ta.focus();ta.select();try{if(document.execCommand('copy')){toast('コピーしました');return;}}catch(e){}toast('下の欄を長押しで全選択→コピーしてください');}
+    try{ if(navigator.clipboard&&navigator.clipboard.writeText){navigator.clipboard.writeText(t).then(function(){toast('コピーしました');},fb);return;} }catch(e){}
+    fb();
+  };
+  $('dl').onclick=function(){
+    if(!state.rows.length){toast('記録がありません');return;}
+    var t='﻿'+csv(); $('out').value=csv();
+    try{
+      var b=new Blob([t],{type:'text/csv;charset=utf-8'}), a=document.createElement('a');
+      a.href=URL.createObjectURL(b); a.download='slope_'+fmtT(Date.now()).replace(/[: ]/g,'').slice(0,13)+'.csv';
+      document.body.appendChild(a); a.click(); document.body.removeChild(a); toast('保存しました');
+    }catch(e){toast('保存できません。CSVをコピーしてください');}
+  };
+
+  load(); render(); showDist();
+})();
+</script>
+</body>
+</html>
